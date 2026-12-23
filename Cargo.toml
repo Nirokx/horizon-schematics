@@ -1,5 +1,11 @@
-# Only for `cargo test` of the engine crate here: the game builds the crate on
-# Horizon's own workspace and lock file.
-[workspace]
-members = ["mixins/schematics/engine", "tools/inspect"]
-resolver = "3"
+[package]
+name = "mod-schematics"
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+schematics-engine = { path = "src/engine" }

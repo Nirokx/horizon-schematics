@@ -1,3 +1,5 @@
 /target
-/Cargo.lock
+/.horizon
+/src/engine/target
+/src/engine/Cargo.lock
 __pycache__/

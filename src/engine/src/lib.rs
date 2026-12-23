@@ -1,10 +1,11 @@
 //! Schematics for Horizon's engine: schematic files in every common format,
 //! placements (moved, rotated, mirrored), the material list and the mod's
-//! menus, as plain data. The game's side (blocks, meshes, pasting) is in the
-//! bundle's `bridge.rs`.
+//! menus, as plain data. The game's side (blocks, ghosts, pasting) is in the
+//! mod's own crate.
 
 pub mod formats;
 pub mod materials;
+pub mod mesh;
 pub mod nbt;
 pub mod schematic;
 pub mod snbt;

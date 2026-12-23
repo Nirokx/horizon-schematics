@@ -1,0 +1,19 @@
+{
+  "schematics.key.menu": "Schematics menu",
+  "schematics.key.layer_up": "Render layer up",
+  "schematics.key.layer_down": "Render layer down",
+  "schematics.setting.opacity": "Ghost opacity (%)",
+  "schematics.setting.opacity.tooltip": "How solid the ghost blocks look.",
+  "schematics.setting.range": "Render range (chunks)",
+  "schematics.setting.range.tooltip": "How far from you placements are drawn and checked.",
+  "schematics.setting.show_wrong": "Show wrong blocks",
+  "schematics.setting.show_wrong.tooltip": "Wrong blocks in red, blocks in the wrong state in orange.",
+  "schematics.setting.show_extra": "Show extra blocks",
+  "schematics.setting.show_extra.tooltip": "Blocks where the schematic has air, in magenta.",
+  "schematics.setting.paste_air": "Paste air",
+  "schematics.setting.paste_air.tooltip": "A paste also clears the blocks where the schematic has air.",
+  "schematics.setting.paste_entities": "Paste entities",
+  "schematics.setting.paste_entities.tooltip": "A paste also summons the schematic's entities.",
+  "schematics.category.view": "View",
+  "schematics.category.paste": "Paste"
+}

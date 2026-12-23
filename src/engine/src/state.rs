@@ -7,7 +7,7 @@ use crate::nbt::Compound;
 use crate::schematic::{BlockState, Region, Schematic};
 use crate::transform::{Mirror, Rotation, Transform};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -360,12 +360,23 @@ pub struct Entry {
     pub size: u64,
 }
 
+/// A placement kept from an earlier session, whose schematic is being read.
+#[derive(Clone, Debug)]
+pub struct Restore {
+    pub transform: Transform,
+    pub visible: bool,
+    pub name: String,
+    /// Its line in the world's file, kept as it is until (or unless) the
+    /// schematic is read.
+    pub line: String,
+}
+
 /// A schematic being read on its own thread.
 pub struct Loading {
     pub file: PathBuf,
     pub origin: [i32; 3],
     pub dimension: String,
-    pub restore: Option<(Transform, bool, String)>,
+    pub restore: Option<Restore>,
     rx: Receiver<Result<Schematic, String>>,
 }
 
@@ -386,6 +397,9 @@ pub struct State {
     pub world: Option<String>,
     pub world_file: Option<PathBuf>,
     pub paste_progress: Option<(usize, usize)>,
+    /// Lines of the world's file whose placement couldn't be restored (its
+    /// schematic is missing or unreadable now), written back as they are.
+    unread: Vec<String>,
     next_id: u64,
     messages: Vec<Message>,
 }
@@ -407,6 +421,7 @@ impl State {
             world: None,
             world_file: None,
             paste_progress: None,
+            unread: Vec::new(),
             next_id: 1,
             messages: Vec::new(),
         }
@@ -443,13 +458,14 @@ impl State {
     pub fn load(&mut self, file: PathBuf, origin: [i32; 3], dimension: &str) {
         self.load_with(file, origin, dimension, None);
     }
-    fn load_with(&mut self, file: PathBuf, origin: [i32; 3], dimension: &str, restore: Option<(Transform, bool, String)>) {
+    fn load_with(&mut self, file: PathBuf, origin: [i32; 3], dimension: &str, restore: Option<Restore>) {
         let (tx, rx) = channel();
         let path = file.clone();
         let spawned = std::thread::Builder::new().name("schematics-load".into()).spawn(move || {
             let _ = tx.send(formats::load(&path).map_err(|e| e.to_string()));
         });
         if spawned.is_err() {
+            self.unread.extend(restore.map(|r| r.line));
             self.fail("Couldn't start reading the schematic");
             return;
         }
@@ -468,7 +484,11 @@ impl State {
                 false
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Err(_) => false,
+            Err(_) => {
+                let stopped = Err("reading it stopped unexpectedly".to_owned());
+                done.push((l.file.clone(), l.origin, l.dimension.clone(), l.restore.clone(), stopped));
+                false
+            }
         });
         for (file, origin, dimension, restore, result) in done {
             match result {
@@ -476,7 +496,10 @@ impl State {
                     let id = self.next_id;
                     self.next_id += 1;
                     let restored = restore.is_some();
-                    let (transform, visible, name) = restore.unwrap_or((Transform::default(), true, s.name.clone()));
+                    let (transform, visible, name) = match restore {
+                        Some(r) => (r.transform, r.visible, r.name),
+                        None => (Transform::default(), true, s.name.clone()),
+                    };
                     let blocks = s.block_count();
                     let size = s.size();
                     let format = s.format.label();
@@ -511,7 +534,10 @@ impl State {
                         self.selected = Some(id);
                     }
                 }
-                Err(e) => self.fail(format!("Couldn't load {}: {e}", formats::stem(&file))),
+                Err(e) => {
+                    self.unread.extend(restore.map(|r| r.line));
+                    self.fail(format!("Couldn't load {}: {e}", formats::stem(&file)));
+                }
             }
         }
     }
@@ -557,6 +583,7 @@ impl State {
         }
         self.placements.clear();
         self.loading.clear();
+        self.unread.clear();
         self.verify.clear();
         self.selected = None;
         self.selection = Selection::default();
@@ -567,16 +594,25 @@ impl State {
         let Some(file) = file else { return };
         let Ok(text) = std::fs::read_to_string(&file) else { return };
         for line in text.lines().skip(1) {
-            let f: Vec<&str> = line.split('\t').collect();
-            if f.len() < 9 {
+            if line.trim().is_empty() {
                 continue;
             }
+            let f: Vec<&str> = line.split('\t').collect();
+            let at = |i: usize| f.get(i).and_then(|v| v.parse::<i32>().ok());
+            let (9.., Some(x), Some(y), Some(z)) = (f.len(), at(2), at(3), at(4)) else {
+                self.unread.push(line.to_owned());
+                continue;
+            };
             let path = PathBuf::from(f[0]);
             let path = if path.is_absolute() { path } else { self.root.join(path) };
-            let (Ok(x), Ok(y), Ok(z)) = (f[2].parse(), f[3].parse(), f[4].parse()) else { continue };
             let rotation = Rotation::parse(f[5]).unwrap_or_default();
             let mirror = Mirror::parse(f[6]).unwrap_or_default();
-            let restore = (Transform::new(rotation, mirror), f[7] == "true", f[1].to_owned());
+            let restore = Restore {
+                transform: Transform::new(rotation, mirror),
+                visible: f[7] == "true",
+                name: f[1].to_owned(),
+                line: line.to_owned(),
+            };
             self.load_with(path, [x, y, z], f[8], Some(restore));
         }
     }
@@ -600,6 +636,12 @@ impl State {
                 p.visible,
                 p.dimension
             ));
+        }
+        // Placements still being read, or whose schematic can't be read now.
+        let loading = self.loading.iter().filter_map(|l| l.restore.as_ref()).map(|r| &r.line);
+        for line in loading.chain(&self.unread) {
+            text.push_str(line);
+            text.push('\n');
         }
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -791,10 +833,12 @@ impl State {
         fx
     }
 
-    /// A schematic file by name (with or without extension, in a subfolder).
+    /// A schematic file by name (with or without extension, in a subfolder),
+    /// never one outside the schematics folder.
     pub fn find_file(&self, name: &str) -> Option<PathBuf> {
         let direct = self.root.join(name);
-        if direct.is_file() && formats::is_schematic(&direct) {
+        let inside = Path::new(name).components().all(|c| matches!(c, Component::Normal(_)));
+        if inside && direct.is_file() && formats::is_schematic(&direct) {
             return Some(direct);
         }
         let want = name.to_lowercase();
@@ -1008,6 +1052,66 @@ mod tests {
         assert_eq!(h(0.0, 0.0).look_step(), [0, 0, 1]);
         assert_eq!(h(90.0, 0.0).look_step(), [-1, 0, 0]);
         assert_eq!(h(0.0, 80.0).look_step(), [0, -1, 0]);
+    }
+
+    /// Reads until every schematic asked for is in, or failed.
+    fn settle(s: &mut State) {
+        for _ in 0..500 {
+            s.poll_loads();
+            if s.loading.is_empty() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the schematics are still being read");
+    }
+
+    #[test]
+    fn placements_survive_a_save_while_loading_and_a_missing_schematic() {
+        let dir = std::env::temp_dir().join(format!("schematics-worlds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut r = Region::new("r", [0; 3], [1, 1, 1]);
+        r.set(0, 0, 0, BlockState::new("stone"));
+        let house = Schematic::new("house", Format::Litematic, vec![r]);
+        formats::save(&dir, "house", &house, SaveFormat::Litematic, 1, 0).unwrap();
+        let file = dir.join("world.txt");
+        let house = "house.litematic\thouse\t-159\t-60\t-85\tcw_90\tleft_right\tfalse\tminecraft:overworld";
+        let gone = "gone.schem\tgone\t1\t2\t3\tnone\tnone\ttrue\tminecraft:the_nether";
+        // The first line only names the file's kind; older ones named it otherwise.
+        std::fs::write(&file, format!("older-placements\t1\n{house}\n{gone}\n")).unwrap();
+
+        let mut s = State::new(dir.clone());
+        s.switch_world(Some("world-a".into()), Some(file.clone()));
+        s.save_world();
+        let lines = |file: &Path| {
+            let mut l: Vec<String> = std::fs::read_to_string(file).unwrap().lines().skip(1).map(str::to_owned).collect();
+            l.sort();
+            l
+        };
+        assert_eq!(lines(&file), [gone, house]);
+        settle(&mut s);
+        assert_eq!(s.placements.len(), 1);
+        assert_eq!(s.placements[0].origin, [-159, -60, -85]);
+        s.save_world();
+        assert_eq!(lines(&file), [gone, house]);
+        s.remove(s.placements[0].id);
+        assert_eq!(lines(&file), [gone]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn schematics_are_found_only_in_their_folder() {
+        let dir = std::env::temp_dir().join(format!("schematics-find-{}", std::process::id()));
+        let root = dir.join("schematics");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(dir.join("outside.schem"), b"x").unwrap();
+        std::fs::write(root.join("sub/hut.schem"), b"x").unwrap();
+        let s = State::new(root.clone());
+        assert_eq!(s.find_file("../outside.schem"), None);
+        assert_eq!(s.find_file(&dir.join("outside.schem").to_string_lossy()), None);
+        assert_eq!(s.find_file("sub/hut.schem"), Some(root.join("sub/hut.schem")));
+        assert_eq!(s.find_file("HUT"), Some(root.join("sub/hut.schem")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

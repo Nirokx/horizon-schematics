@@ -1,8 +1,7 @@
 # Schematics for Horizon
 
-A native Horizon mod (Minecraft 26.3, Horizon Nightly `c9d474d`): schematics
-shown in the world as see-through ghost blocks, to build them by hand or
-paste them. Written from scratch for Horizon; it reads and writes `.litematic`
+A client mod for Horizon (Minecraft 26.3): schematics shown in the world as see-through
+ghost blocks, to build them by hand or paste them. Written from scratch for Horizon; it reads and writes `.litematic`
 files among the other common schematic formats.
 
 ## Formats
@@ -37,7 +36,8 @@ Put schematic files in `schematics/` in the game folder
 - **A stick**: left click a block for the selection's first corner, right click for the second;
   **Ctrl + wheel** moves the selected placement a block the way you look.
 - **Page Up / Page Down**: render one layer at a time and move it.
-- **Options > Mods > Schematics**: change the keys.
+- **Options > Mods > Schematics**: opacity, range, overlays and what a paste includes. The keys
+  are in Options > Controls.
 
 Pasting places blocks without block updates, block entity data (chest contents, sign text) and
 entities. In single player it runs on the world's own server; on a server it sends `/setblock`
@@ -52,29 +52,51 @@ Placements are kept per world and per server, in
 `rotate [cw|ccw]`, `mirror`, `show`, `hide`, `remove`, `paste`, `cancel`, `pos1`, `pos2`,
 `save <name> [litematic|schem|nbt]`, `layer <all|single|below|above> [y]`.
 
-## Build and install
+The nearest missing blocks are drawn with their own models. Farther ones are drawn as plain
+faces in the block's map colour.
 
-Uses the Horizon launcher's own Rust and Horizon source:
+## Install
+
+Install it from the launcher's **Mods** page, or download `schematics-2.0.0.hmod` from the
+[releases](https://github.com/Nirokx/horizon-schematics/releases) and add it there. It is a native
+mod: the launcher compiles its source on your computer, and it runs with your rights.
+
+Placements and settings from version 1 are read as they are.
+
+## What it reads, writes and sends
+
+- Reads the world your client has loaded, your position and your inventory.
+- Reads and writes schematic files in `schematics/`, and its own files in
+  `horizon-mods/.horizon-mod-data/schematics/`.
+- Opens no network connections of its own. Pasting on a server sends `/setblock` and `/summon`
+  commands as you, only when you press paste.
+
+A pasted schematic's block entities and entities are placed as the file describes them (a command
+block keeps its command), so paste only files you trust.
+
+## Multiplayer
+
+Some servers may disallow schematic mods, or treat many commands in a row as spam. Check the
+server's rules first. Pasting there works only if you are allowed to use the commands.
+
+## Build
+
+With [`cargo horizon-mod`](https://github.com/horizon-rust/horizon/tree/main/docs/modding):
 
 ```sh
-L=~/.local/share/horizon-launcher
-export PATH=$L/rust/1.99.1-x86_64-unknown-linux-gnu/bin:$PATH CARGO_HOME=$L/cargo
-cargo test --offline                      # the engine: formats, transforms, menus
-python3 tools/make_samples.py             # one test build in every format, in schematics/samples/
-python3 tools/package.py --install        # target/schematics-1.0.0.hnmod, into the launcher's native mods
+cargo horizon-mod build                              # target/horizon-mod/schematics.hmod
+cargo test --manifest-path src/engine/Cargo.toml     # formats, transforms, placements, menus
+python3 tools/make_samples.py                        # one test build in every format
 ```
 
-Then build the game with its mods in the launcher. The mod is pinned to Horizon `c9d474d`: it
-reads the game's block models, atlas and world, and the single player server's levels, which the
-stable hook points don't offer. A newer Nightly may need the pin in `compatibility.json` and
-`mixins/schematics/horizon-mixin.toml` moved.
+It uses only the mod API, so it keeps working on newer Nightlies while the parts it uses stay the same.
 
-## Layout
+## Tested
 
-- `mixins/schematics/engine/`: the mod's crate, free of Horizon's types, with its tests: NBT,
-  every format, transforms, placements, the material list, the menus
-- `mixins/schematics/bridge.rs`: the game's side (block states, ghost meshes, pasting, saving)
-- `mixins/schematics/ghost.rs`: the renderer's side (the ghosts drawn over the world)
-- `mixins/schematics/*.rs`: one small hook adapter per hook point
-- `tools/make_samples.py`: test files in every format, from a writer of its own
-- `tools/inspect/`: prints what the engine reads from files
+On Linux x64: the engine's unit tests pass (formats, transforms, placements, menus), and the mod builds for
+Horizon `c666da0` (Minecraft 26.3) and loads in game on `fe2aeab` (26.4.1). Ghosts, pasting and saving
+have not been tried in game since the move to version 2.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

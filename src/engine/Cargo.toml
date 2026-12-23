@@ -1,11 +1,10 @@
 [package]
 name = "schematics-engine"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2024"
 license = "MIT"
-description = "Schematics for Horizon: schematic formats, placements, transforms and menus, free of Horizon's types"
+description = "Schematic formats, placements, transforms and menus, free of the game's types"
 publish = false
 
-# Only crates in Horizon's Cargo.lock, by version requirement.
 [dependencies]
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs", "runtime_detection"] }

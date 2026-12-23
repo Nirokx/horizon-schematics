@@ -618,7 +618,7 @@ fn settings_tab(ui: &mut Ui, s: &State, [x, y, w, _h]: [f32; 4]) {
     row(ui, "Paste air", vec![(on_off(st.paste_air).into(), Action::PasteAir, st.paste_air)]);
     row(ui, "Paste entities", vec![(on_off(st.paste_entities).into(), Action::PasteEntities, st.paste_entities)]);
     ly += 2.0;
-    ui.text("Keys: M menu, Page Up / Down layers (Options > Mods > Schematics).", [x, ly], MUTED);
+    ui.text("Keys: M menu, Page Up / Down layers (Options > Controls).", [x, ly], MUTED);
 }
 
 /// The widget under the pointer.
